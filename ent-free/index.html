@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#0a0a0b">
   <title>NEXORA EDU — бесплатная подготовка к ЕНТ</title>
   <meta name="description" content="NEXORA EDU: официальные связки и темы НЦТ 2026, пошаговый план подготовки к ЕНТ и тесты. Обучение бесплатно. Спонсировано NEXORA.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f4f4f5' stroke-width='1.6'%3E%3Crect width='24' height='24' fill='%230a0a0b'/%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Cellipse cx='12' cy='12' rx='10' ry='3.5'/%3E%3Ccircle cx='12' cy='12' r='1.2' fill='%23f4f4f5' stroke='none'/%3E%3C/svg%3E">
   <link rel="preload" href="fonts/manrope-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -20,10 +21,15 @@
         <span class="brand-name">NEXORA <span>EDU</span></span>
       </a>
       <nav class="nav-links">
-        <a href="#pairs" data-nav="pairs">Связки</a>
-        <a href="#test" data-nav="test">Тест</a>
-        <a class="btn btn-small" href="https://nexoratech.kz" target="_blank" rel="noopener noreferrer">NEXORA ↗</a>
+        <a href="#pairs" data-nav="pairs" data-i18n="nav_pairs">Связки</a>
+        <a href="#ielts" data-nav="ielts" data-i18n="nav_ielts">IELTS</a>
+        <a href="#test" data-nav="test" data-i18n="nav_test">Тест</a>
+        <a class="btn btn-small nav-external" href="https://nexoratech.kz" target="_blank" rel="noopener noreferrer">NEXORA ↗</a>
       </nav>
+      <div class="lang-switch" role="group" data-i18n-aria="lang_switch">
+        <button type="button" data-lang-btn="ru" aria-pressed="true">РУС</button>
+        <button type="button" data-lang-btn="kz" aria-pressed="false">ҚАЗ</button>
+      </div>
     </div>
   </header>
 
@@ -38,27 +44,32 @@
           </span>
           <span class="brand-name">NEXORA <span>EDU</span></span>
         </a>
-        <p> Официальные связки НЦТ 2026, отдельные страницы предметов, темы, план и тесты — без регистрации и оплаты.</p>
-        <div class="quote">«Знания — единственная инвестиция, которая не обесценивается».</div>
+        <p data-i18n="footer_desc">Официальные связки НЦТ 2026, отдельные страницы предметов, темы, план и тесты — без регистрации и оплаты.</p>
+        <div class="quote" data-i18n="footer_quote">«Знания — единственная инвестиция, которая не обесценивается».</div>
       </div>
       <div class="footer-col">
-        <p class="footer-title">Навигация</p>
-        <a href="#pairs">Связки предметов</a>
-        <a href="#test">Тест</a>
+        <p class="footer-title" data-i18n="footer_nav">Навигация</p>
+        <a href="#pairs" data-i18n="footer_pairs">Связки предметов</a>
+        <a href="#ielts" data-i18n="footer_ielts">Подготовка к IELTS</a>
+        <a href="#test" data-i18n="footer_test">Тест</a>
       </div>
       <div class="footer-col">
-        <p class="footer-title">Спонсор</p>
+        <p class="footer-title" data-i18n="footer_sponsor">Спонсор</p>
         <a href="https://nexoratech.kz" target="_blank" rel="noopener noreferrer">nexoratech.kz ↗</a>
-        <span>Сайт спонсирован брендом NEXORA</span>
+        <span data-i18n="footer_sponsored">Сайт спонсирован брендом NEXORA</span>
       </div>
     </div>
     <div class="container footer-bottom">
       <span>© 2026 NEXORA EDU</span>
-      <span>Обучение должно быть бесплатным</span>
+      <span data-i18n="footer_bottom">Обучение должно быть бесплатным</span>
     </div>
   </footer>
 
+  <button class="to-top" id="toTop" type="button" aria-label="Наверх" data-i18n-aria="to_top" hidden>↑</button>
+
+  <script src="i18n.js"></script>
   <script src="data.js"></script>
+  <script src="ielts.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

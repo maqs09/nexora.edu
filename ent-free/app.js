@@ -7,6 +7,9 @@ const OFFICIAL = Object.fromEntries(NTC.official_rows.map(r => [r.num, r]));
 const QUESTIONS = D.questions;
 const MAX_Q = 10;
 const PROG_KEY = 'nexora_edu_progress_v2';
+const NX = window.NX_I18N;
+const T = (k, v) => NX.t(k, v);
+const SUBJ_BY_NAME = Object.fromEntries(Object.values(SUBJ).map(s => [s.name, s]));
 
 let prog;
 try { prog = JSON.parse(localStorage.getItem(PROG_KEY)) || {}; } catch (_) { prog = {}; }
@@ -14,12 +17,18 @@ prog.studied = prog.studied || {};
 prog.scores = prog.scores || {};
 const save = () => { try { localStorage.setItem(PROG_KEY, JSON.stringify(prog)); } catch (_) {} };
 
-const state = { scope: { type: 'all' }, list: [], idx: 0, chosen: null, answers: [], done: false, active: false };
+const state = { scope: { type: 'all' }, list: [], idx: 0, chosen: null, answers: [], done: false, active: false, langFallback: false };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const shuffle = a => { const r = [...a]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
 const pad = n => String(n).padStart(2, '0');
 const qSlug = q => q.subject.slug || q.subject;
+const isKz = () => NX.lang === 'kz';
+const locSubject = slug => isKz() ? (SUBJ[slug]?.name_kz || SUBJ[slug]?.name || slug) : (SUBJ[slug]?.name || slug);
+const locPair = p => isKz() ? (p.label_kz || p.label_ru) : p.label_ru;
+const locOfficialName = name => isKz() ? (NX.OFFICIAL_KZ[name] || SUBJ_BY_NAME[name]?.name_kz || name) : name;
+const locQSubject = q => isKz() ? (q.subject.name_kz || q.subject.name) : (q.subject.name || q.subject);
+const locQTopic = q => isKz() ? (q.topic.name_kz || q.topic.name) : (q.topic.name || q.topic);
 
 function match(q, s) {
   const slug = qSlug(q);
@@ -45,11 +54,11 @@ function scopeKey(s) {
   return 'all';
 }
 function scopeName(s) {
-  if (s.type === 'all') return 'Весь банк вопросов';
-  if (s.type === 'required') return 'Обязательный блок НЦТ';
-  if (s.type === 'pair') return PAIR[s.id]?.label_ru || s.id;
-  if (s.type === 'subject') return SUBJ[s.slug]?.name || s.slug;
-  if (s.type === 'section') return `${SUBJ[s.slug]?.name || s.slug} · раздел ${pad(s.num)}`;
+  if (s.type === 'all') return T('scope_all');
+  if (s.type === 'required') return T('scope_required');
+  if (s.type === 'pair') return locPair(PAIR[s.id] || { label_ru: s.id, label_kz: s.id });
+  if (s.type === 'subject') return locSubject(s.slug);
+  if (s.type === 'section') return T('scope_section', { subject: locSubject(s.slug), num: pad(s.num) });
   return '';
 }
 function route() {
@@ -59,12 +68,23 @@ function route() {
   return { path: page, id, query: new URLSearchParams(arg) };
 }
 function setNav(path) {
-  const active = path === 'test' ? 'test' : 'pairs';
+  const active = path === 'test' ? 'test' : path.startsWith('ielts') ? 'ielts' : 'pairs';
   document.querySelectorAll('.nav-links [data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === active));
+}
+function questionPool(scope) {
+  const pool = isKz() ? QUESTIONS.filter(q => q.lang === 'kz') : QUESTIONS;
+  let matched = pool.filter(q => match(q, scope));
+  let fallback = false;
+  if (isKz() && matched.length === 0) {
+    matched = QUESTIONS.filter(q => match(q, scope));
+    fallback = true;
+  }
+  return { list: shuffle(matched).slice(0, MAX_Q), fallback };
 }
 function startTest(scope) {
   state.scope = scope;
-  state.list = shuffle(QUESTIONS.filter(q => match(q, scope))).slice(0, MAX_Q);
+  const { list, fallback } = questionPool(scope);
+  state.list = list; state.langFallback = fallback;
   state.idx = 0; state.chosen = null; state.answers = []; state.done = false; state.active = true;
   state.pending = location.hash !== '#test';
   if (state.pending) location.hash = '#test';
@@ -87,21 +107,22 @@ function pairProgress(p) {
 function materialPanel(t, s, panelId) {
   const m = t.material || {};
   const links = [];
-  if (s.educon_book) links.push(`<a class="mat-link primary" href="${esc(s.educon_book.url)}" target="_blank" rel="noopener noreferrer">Книга EduCon · ${esc(s.name)} ↗</a>`);
-  if (m.theory_url && m.theory_source) links.push(`<a class="mat-link" href="${esc(m.theory_url)}" target="_blank" rel="noopener noreferrer">Источник конспекта · ${esc(m.theory_source)} ↗</a>`);
-  if (m.lesson_url) links.push(`<a class="mat-link" href="${esc(m.lesson_url)}" target="_blank" rel="noopener noreferrer">Полный урок · ${esc(m.lesson_source || 'конспект')} ↗</a>`);
+  if (s.educon_book) links.push(`<a class="mat-link primary" href="${esc(s.educon_book.url)}" target="_blank" rel="noopener noreferrer">${esc(T('mat_book', { name: s.name_kz || s.name }))} ↗</a>`);
+  if (m.theory_url && m.theory_source) links.push(`<a class="mat-link" href="${esc(m.theory_url)}" target="_blank" rel="noopener noreferrer">${esc(T('mat_theory', { source: m.theory_source }))} ↗</a>`);
+  if (m.lesson_url) links.push(`<a class="mat-link" href="${esc(m.lesson_url)}" target="_blank" rel="noopener noreferrer">${esc(T('mat_lesson', { source: m.lesson_source || 'конспект' }))} ↗</a>`);
   if (m.extra_link?.url) links.push(`<a class="mat-link" href="${esc(m.extra_link.url)}" target="_blank" rel="noopener noreferrer">${esc(m.extra_link.label)} ↗</a>`);
-  if (m.spec_url) links.push(`<a class="mat-link" href="${esc(m.spec_url)}" target="_blank" rel="noopener noreferrer">Спецификация НЦТ 2026 (PDF) ↗</a>`);
+  if (m.spec_url) links.push(`<a class="mat-link" href="${esc(m.spec_url)}" target="_blank" rel="noopener noreferrer">${esc(T('mat_spec'))} ↗</a>`);
   (s.source_links || []).forEach(l => links.push(`<a class="mat-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`));
   const seen = new Set();
   const uniq = links.filter(a => { const u = a.match(/href="([^"]+)"/)?.[1]; if (seen.has(u)) return false; seen.add(u); return true; });
   return `<div class="material-panel" id="${panelId}" hidden>
-    <div class="mat-label">ЧТО БУДЕТ НА ЕНТ · ПРОГРАММА ТЕМЫ НЦТ 2026</div>
+    ${isKz() ? `<p class="mat-note">${esc(T('material_lang_note'))}</p>` : ''}
+    <div class="mat-label">${esc(T('mat_exam'))}</div>
     <p class="mat-spec">${esc(t.name)}</p>
-    ${m.summary ? `<div class="mat-label">СУТЬ ТЕМЫ</div><p class="mat-text">${esc(m.summary)}</p>` : ''}
-    ${m.formulas?.length ? `<div class="mat-label">ГЛАВНЫЕ ФОРМУЛЫ</div><ul class="mat-list">${m.formulas.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}
-    ${m.memo ? `<div class="mat-label">ЗАПОМНИТЬ</div><p class="mat-memo">${esc(m.memo)}</p>` : ''}
-    ${m.theory_html ? `<div class="mat-label">ПОДРОБНЫЙ МАТЕРИАЛ · ${esc(m.theory_source || 'ТЕОРИЯ')}</div><div class="mat-conspect">${m.theory_html}</div>` : ''}
+    ${m.summary ? `<div class="mat-label">${esc(T('mat_essence'))}</div><p class="mat-text">${esc(m.summary)}</p>` : ''}
+    ${m.formulas?.length ? `<div class="mat-label">${esc(T('mat_formulas'))}</div><ul class="mat-list">${m.formulas.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}
+    ${m.memo ? `<div class="mat-label">${esc(T('mat_memo'))}</div><p class="mat-memo">${esc(m.memo)}</p>` : ''}
+    ${m.theory_html ? `<div class="mat-label">${esc(T('mat_detailed', { source: m.theory_source || 'ТЕОРИЯ' }))}</div><div class="mat-conspect">${m.theory_html}</div>` : ''}
     <div class="mat-links">${uniq.join('')}</div>
   </div>`;
 }
@@ -114,23 +135,24 @@ function subjectCard(s, i, from) {
   const p = subjectProgress(s.slug);
   const href = '#subject/' + esc(s.slug) + (from ? '?from=' + encodeURIComponent(from) : '');
   return `<a class="card subject-card" href="${href}">
-    <div class="card-top"><span class="card-num">${pad(i + 1)} / ${s.required ? 'ОБЯЗАТЕЛЬНЫЙ' : 'ПРОФИЛЬНЫЙ'}</span>
-      <span class="card-tag">${s.tasks} заданий</span></div>
-    <h3>${esc(s.name)}</h3>
-    <div class="card-kz">${esc(s.name_kz)}</div>
-    <div class="card-foot"><span>${s.section_count} разделов · ${s.topic_count} тем · ${count({ type: 'subject', slug: s.slug })} вопросов</span><span class="card-arrow">→</span></div>
-    ${progressBar(p.pct, `Изучено ${p.done} из ${p.total}`)}
+    <div class="card-top"><span class="card-num">${pad(i + 1)} / ${esc(T(s.required ? 'subject_required' : 'subject_profile'))}</span>
+      <span class="card-tag">${esc(T('subject_tasks', { n: s.tasks }))}</span></div>
+    <h3>${esc(locSubject(s.slug))}</h3>
+    <div class="card-kz">${esc(isKz() ? s.name : s.name_kz)}</div>
+    <div class="card-foot"><span>${esc(T('subject_foot', { sections: s.section_count, topics: s.topic_count, questions: count({ type: 'subject', slug: s.slug }) }))}</span><span class="card-arrow">→</span></div>
+    ${progressBar(p.pct, T('studied', { done: p.done, total: p.total }))}
   </a>`;
 }
 function pairCard(p) {
   const pr = pairProgress(p);
+  const foreign = p.subject1 === 'english' || p.subject2 === 'english' || p.subject1 === 'german' || p.subject2 === 'german' || p.subject1 === 'french' || p.subject2 === 'french';
   return `<a class="card" href="#pair/${esc(p.id)}">
-    <div class="card-top"><span class="card-num">СВЯЗКА №${pad(p.official_num)} / НЦТ</span>
-      <span class="card-tag">${p.subject1 === 'english' || p.subject2 === 'english' ? 'Иностранный язык' : 'Официальная'}</span></div>
-    <h3>${esc(p.label_ru)}</h3>
-    <div class="card-kz">${esc(p.label_kz)}</div>
-    <div class="card-foot"><span>${count({ type: 'pair', id: p.id })} вопросов в банке</span><span class="card-arrow">→</span></div>
-    ${progressBar(pr.pct, `Готовность связки`)}
+    <div class="card-top"><span class="card-num">${esc(T('card_pair_num', { num: pad(p.official_num) }))}</span>
+      <span class="card-tag">${esc(T(foreign ? 'tag_foreign' : 'tag_official'))}</span></div>
+    <h3>${esc(locPair(p))}</h3>
+    <div class="card-kz">${esc(isKz() ? p.label_ru : p.label_kz)}</div>
+    <div class="card-foot"><span>${esc(T('card_questions', { n: count({ type: 'pair', id: p.id }) }))}</span><span class="card-arrow">→</span></div>
+    ${progressBar(pr.pct, T('pair_readiness'))}
   </a>`;
 }
 
@@ -140,12 +162,12 @@ function renderHome() {
     const variants = PAIRS.filter(p => p.official_num === r.num);
     const main = variants[0];
     return `<div class="card official-card">
-      <div class="card-top"><span class="card-num">СВЯЗКА №${pad(r.num)} / НЦТ 2026</span>
-        <span class="card-tag">${variants.length > 1 ? variants.length + ' варианта' : '1 вариант'}</span></div>
-      <a href="#pair/${esc(main.id)}"><h3>${esc(r.subject1)} + ${esc(r.subject2)}</h3></a>
-      <div class="card-kz">${esc(main.label_kz)}</div>
+      <div class="card-top"><span class="card-num">${esc(T('card_pair_num', { num: pad(r.num) }))}</span>
+        <span class="card-tag">${esc(T(variants.length > 1 ? 'variants_many' : 'variants_one', { n: variants.length }))}</span></div>
+      <a href="#pair/${esc(main.id)}"><h3>${esc(locOfficialName(r.subject1))} + ${esc(locOfficialName(r.subject2))}</h3></a>
+      <div class="card-kz">${esc(isKz() ? `${r.subject1} + ${r.subject2}` : main.label_kz)}</div>
       <div class="variant-row">${variants.map(v => `<a class="chip" href="#pair/${esc(v.id)}">${esc(
-        [v.subject1, v.subject2].map(s => SUBJ[s].name).join(' + ')
+        [locSubject(v.subject1), locSubject(v.subject2)].join(' + ')
       )} <span>→</span></a>`).join('')}</div>
     </div>`;
   }).join('');
@@ -155,37 +177,37 @@ function renderHome() {
       <div class="hero-grid" aria-hidden="true"></div>
       <div class="container hero-inner">
         <div>
-          <p class="eyebrow">NEXORA EDU / ПЛАН ПОДГОТОВКИ К ЕНТ · НЦТ 2026</p>
-          <h1>Сайт для <span class="muted">бесплатной подготовки к ЕНТ</span></h1>
-          <p class="hero-lead">Официальные ${n.official_combinations} связок и ${n.topics} тем по спецификациям НЦТ 2026. Пошаговый план: обязательный блок → два профильных предмета → контроль знаний.</p>
+          <p class="eyebrow">${esc(T('eyebrow_home'))}</p>
+          <h1>${esc(T('hero_title_a'))}<span class="muted">${esc(T('hero_title_b'))}</span></h1>
+          <p class="hero-lead">${esc(T('hero_lead', { official: n.official_combinations, topics: n.topics }))}</p>
           <div class="hero-quotes">
-            <p>Знания — единственная инвестиция, которая не обесценивается.</p>
-            <p>Каждый вопрос сегодня — уверенность на экзамене завтра.</p>
-            <p>Твой результат начинается с первого шага.</p>
+            <p>${esc(T('quote_1'))}</p>
+            <p>${esc(T('quote_2'))}</p>
+            <p>${esc(T('quote_3'))}</p>
           </div>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="#pairs-list">Выбрать связку ↓</a>
-            <button class="btn" data-test-all>Начать тест</button>
+            <a class="btn btn-primary" href="#pairs-list">${esc(T('btn_choose_pair'))}</a>
+            <button class="btn" data-test-all>${esc(T('btn_start_test'))}</button>
           </div>
         </div>
         <aside class="hero-panel">
-          <div class="hero-panel-top"><span>nexora.edu / ntc 2026</span><b>0 ₸ · ВСЕГДА</b></div>
-          <div class="hero-panel-row"><span>Официальных связок</span><strong>${n.official_combinations}</strong></div>
-          <div class="hero-panel-row"><span>Конкретных вариантов</span><strong>${n.concrete_pairs}</strong></div>
-          <div class="hero-panel-row"><span>Обязательных предметов</span><strong>${n.required_subjects}</strong></div>
-          <div class="hero-panel-row"><span>Разделов / тем НЦТ</span><strong>${n.sections} / ${n.topics}</strong></div>
-          <div class="hero-panel-row"><span>Вопросов в банке</span><strong>${n.questions}</strong></div>
-          <div class="hero-panel-row"><span>Тем с конспектом / уроком</span><strong>${NTC.materials.covered_topics}</strong></div>
-          <div class="hero-panel-quote"><span>ИДЕЯ / 01</span>Не жди идеального момента. Начни с одной темы — остальное сложится само.</div>
+          <div class="hero-panel-top"><span>${esc(T('panel_top'))}</span><b>${esc(T('panel_free'))}</b></div>
+          <div class="hero-panel-row"><span>${esc(T('panel_combinations'))}</span><strong>${n.official_combinations}</strong></div>
+          <div class="hero-panel-row"><span>${esc(T('panel_variants'))}</span><strong>${n.concrete_pairs}</strong></div>
+          <div class="hero-panel-row"><span>${esc(T('panel_required'))}</span><strong>${n.required_subjects}</strong></div>
+          <div class="hero-panel-row"><span>${esc(T('panel_sections'))}</span><strong>${n.sections} / ${n.topics}</strong></div>
+          <div class="hero-panel-row"><span>${esc(T('panel_questions'))}</span><strong>${n.questions}</strong></div>
+          <div class="hero-panel-row"><span>${esc(T('panel_materials'))}</span><strong>${NTC.materials.covered_topics}</strong></div>
+          <div class="hero-panel-quote"><span>${esc(T('panel_idea'))}</span>${esc(T('panel_quote'))}</div>
         </aside>
       </div>
     </section>
 
     <section class="section section-alt" id="pairs-list">
       <div class="container">
-        <div class="section-head"><p class="eyebrow">01 / ${n.official_combinations} ОФИЦИАЛЬНЫХ СВЯЗОК НЦТ</p>
-          <h2>Выбери <span class="muted">свою связку</span></h2>
-          <p>Для связок с иностранным языком и языком/литературой доступны все официальные варианты. Внутри — отдельная страница каждого предмета и темы НЦТ.</p>
+        <div class="section-head"><p class="eyebrow">${esc(T('home_eyebrow', { official: n.official_combinations }))}</p>
+          <h2>${esc(T('home_title_a'))}<span class="muted">${esc(T('home_title_b'))}</span></h2>
+          <p>${esc(T('home_desc'))}</p>
         </div>
         <div class="pair-grid">${rows}</div>
       </div>
@@ -200,32 +222,32 @@ function renderPair(id) {
   const pr = pairProgress(p);
   const variants = PAIRS.filter(v => v.official_num === p.official_num);
   const steps = [
-    { title: 'Обязательные предметы', href: '#subject/' + esc(NTC.required[0]) + '?from=' + esc(p.id), sub: `${NTC.required.length} предмета для каждого` },
-    { title: items[0].name, href: '#subject/' + esc(items[0].slug) + '?from=' + esc(p.id), sub: `${items[0].topic_count} тем НЦТ` },
-    { title: items[1].name, href: '#subject/' + esc(items[1].slug) + '?from=' + esc(p.id), sub: `${items[1].topic_count} тем НЦТ` },
-    { title: 'Итоговый контроль', href: '#test', sub: `${count({ type: 'pair', id: p.id })} вопросов` },
+    { title: T('step_required'), href: '#subject/' + esc(NTC.required[0]) + '?from=' + esc(p.id), sub: T('step_required_sub', { n: NTC.required.length }) },
+    { title: locSubject(items[0].slug), href: '#subject/' + esc(items[0].slug) + '?from=' + esc(p.id), sub: T('step_topics_sub', { n: items[0].topic_count }) },
+    { title: locSubject(items[1].slug), href: '#subject/' + esc(items[1].slug) + '?from=' + esc(p.id), sub: T('step_topics_sub', { n: items[1].topic_count }) },
+    { title: T('step_control'), href: '#test', sub: T('step_control_sub', { n: count({ type: 'pair', id: p.id }) }) },
   ];
   $('app').innerHTML = `<section class="section">
     <div class="container">
-      <a class="back" href="#pairs-list">← Все связки НЦТ</a>
-      <div class="page-head"><p class="eyebrow">СВЯЗКА №${pad(p.official_num)} / НЦТ 2026</p>
-        <h1>${esc(p.label_ru)}</h1>
-        <div class="sub">${esc(p.official_label_ru)} · ${esc(p.label_kz)}</div>
-        <div class="meta"><span>3 обязательных предмета</span><span>2 профильных предмета</span><span>${requiredItems.reduce((a, s) => a + s.topic_count, 0) + items[0].topic_count + items[1].topic_count} тем НЦТ</span><span>${count({ type: 'pair', id: p.id })} вопросов в банке</span></div>
-        ${progressBar(pr.pct, `Готовность по плану: ${pr.done} из ${pr.total} тем`)}
-        <button class="btn btn-primary" ${count({ type: 'pair', id: p.id }) ? '' : 'disabled'} data-test-pair="${esc(p.id)}">Тест по связке</button>
+      <a class="back" href="#pairs-list">${esc(T('back_pairs'))}</a>
+      <div class="page-head"><p class="eyebrow">${esc(T('card_pair_num', { num: pad(p.official_num) }))}</p>
+        <h1>${esc(locPair(p))}</h1>
+        <div class="sub">${esc(isKz() ? p.label_ru : p.label_kz)}</div>
+        <div class="meta"><span>${esc(T('meta_required'))}</span><span>${esc(T('meta_profile'))}</span><span>${esc(T('meta_topics', { n: requiredItems.reduce((a, s) => a + s.topic_count, 0) + items[0].topic_count + items[1].topic_count }))}</span><span>${esc(T('meta_questions', { n: count({ type: 'pair', id: p.id }) }))}</span></div>
+        ${progressBar(pr.pct, T('pair_progress', { done: pr.done, total: pr.total }))}
+        <button class="btn btn-primary" ${count({ type: 'pair', id: p.id }) ? '' : 'disabled'} data-test-pair="${esc(p.id)}">${esc(T('btn_pair_test'))}</button>
       </div>
-      <p class="mini-label">МАРШРУТ ОБУЧЕНИЯ</p>
+      <p class="mini-label">${esc(T('label_route'))}</p>
       <div class="stage-grid">${steps.map((st, i) => `<a class="stage-card stage-link" href="${st.href}">
-        <div class="stage-num">ШАГ ${pad(i + 1)}</div><h3>${esc(st.title)}</h3><p>${esc(st.sub)}</p>
+        <div class="stage-num">${esc(T('step_num', { n: pad(i + 1) }))}</div><h3>${esc(st.title)}</h3><p>${esc(st.sub)}</p>
       </a>`).join('')}</div>
-      <p class="mini-label">ОБЯЗАТЕЛЬНЫЕ ПРЕДМЕТЫ · ДЛЯ КАЖДОЙ СВЯЗКИ</p>
+      <p class="mini-label">${esc(T('label_required'))}</p>
       <div class="subject-grid cols-3">${requiredItems.map((s, i) => subjectCard(s, i, p.id)).join('')}</div>
-      <p class="mini-label">ПРОФИЛЬНЫЕ ПРЕДМЕТЫ СВЯЗКИ</p>
+      <p class="mini-label">${esc(T('label_profile'))}</p>
       <div class="subject-grid">${items.map((s, i) => subjectCard(s, i, p.id)).join('')}</div>
-      ${variants.length > 1 ? `<p class="mini-label">ДРУГИЕ ВАРИАНТЫ СВЯЗКИ №${pad(p.official_num)}</p>
+      ${variants.length > 1 ? `<p class="mini-label">${esc(T('label_variants', { num: pad(p.official_num) }))}</p>
         <div class="variant-row">${variants.map(v => `<a class="chip ${v.id === p.id ? 'is-active' : ''}" href="#pair/${esc(v.id)}">${esc(
-          [SUBJ[v.subject1].name, SUBJ[v.subject2].name].join(' + ')
+          [locSubject(v.subject1), locSubject(v.subject2)].join(' + ')
         )}</a>`).join('')}</div>` : ''}
     </div>
   </section>`;
@@ -236,7 +258,7 @@ function renderSubject(slug, query) {
   if (!s) return renderHome();
   const from = query.get('from');
   const backHref = from && PAIR[from] ? '#pair/' + esc(from) : '#pairs-list';
-  const backText = from && PAIR[from] ? `← ${esc(PAIR[from].label_ru)}` : '← К связкам НЦТ';
+  const backText = from && PAIR[from] ? `← ${esc(locPair(PAIR[from]))}` : esc(T('back_to_pairs'));
   const pr = subjectProgress(slug);
   const related = PAIRS.filter(p => p.subject1 === slug || p.subject2 === slug);
   const studiedSet = studied(slug);
@@ -245,10 +267,10 @@ function renderSubject(slug, query) {
     const qn = count({ type: 'section', slug, num: sec.num });
     return `<div class="ntc-section">
       <div class="ntc-section-head">
-        <div><span class="ntc-sec-num">РАЗДЕЛ ${pad(sec.num)}</span><h3>${esc(sec.name)}</h3></div>
+        <div><span class="ntc-sec-num">${esc(T('sec_num', { n: pad(sec.num) }))}</span><h3>${esc(sec.name)}</h3></div>
         <div class="ntc-sec-actions">
-          <span class="ntc-sec-q">${sec.topics.length} тем${qn ? ` · ${qn} вопросов` : ''}</span>
-          ${qn ? `<button class="topic-btn" data-test-section="${sec.num}" data-subject="${esc(slug)}">Тест по разделу</button>` : ''}
+          <span class="ntc-sec-q">${esc(T('sec_q', { topics: sec.topics.length, questions: qn ? T('sec_q_part', { n: qn }) : '' }))}</span>
+          ${qn ? `<button class="topic-btn" data-test-section="${sec.num}" data-subject="${esc(slug)}">${esc(T('btn_section_test'))}</button>` : ''}
         </div>
       </div>
       <div class="topic-list">${sec.topics.map(t => {
@@ -259,8 +281,8 @@ function renderSubject(slug, query) {
             <span class="topic-num">${esc(t.code)}</span>
             <div class="topic-body"><div class="topic-name">${esc(t.name)}</div></div>
             <div class="topic-actions">
-              <button class="topic-btn" data-material="${esc(t.code)}" data-subject="${esc(slug)}" data-panel="${panelId}">Конспект</button>
-              <button class="topic-btn ${ok ? 'is-done' : ''}" data-study="${esc(t.code)}" data-subject="${esc(slug)}">${ok ? 'Изучено ✓' : 'Отметить'}</button>
+              <button class="topic-btn" data-material="${esc(t.code)}" data-subject="${esc(slug)}" data-panel="${panelId}">${esc(T('btn_material'))}</button>
+              <button class="topic-btn ${ok ? 'is-done' : ''}" data-study="${esc(t.code)}" data-subject="${esc(slug)}">${esc(ok ? T('btn_studied') : T('btn_mark'))}</button>
             </div>
           </div>
           ${materialPanel(t, s, panelId)}
@@ -272,18 +294,19 @@ function renderSubject(slug, query) {
   $('app').innerHTML = `<section class="section">
     <div class="container">
       <a class="back" href="${backHref}">${backText}</a>
-      <div class="page-head"><p class="eyebrow">ПРЕДМЕТ / ОТДЕЛЬНАЯ СТРАНИЦА · НЦТ 2026</p>
-        <h1>${esc(s.name)}</h1>
-        <div class="sub">${esc(s.name_kz)}</div>
-        <div class="meta"><span>${s.required ? 'Обязательный' : 'Профильный'} предмет</span><span>${s.tasks} заданий на ЕНТ</span><span>Порог: ${s.threshold} баллов</span><span>${s.section_count} разделов</span><span>${s.topic_count} тем</span><span>${s.question_count} вопросов в банке</span></div>
-        ${progressBar(pr.pct, `Изучено ${pr.done} из ${pr.total} тем НЦТ`)}
-        <button class="btn btn-primary" ${s.question_count ? '' : 'disabled'} data-test-subject="${esc(slug)}">Тест по предмету</button>
+      <div class="page-head"><p class="eyebrow">${esc(T('subject_eyebrow'))}</p>
+        <h1>${esc(locSubject(slug))}</h1>
+        <div class="sub">${esc(isKz() ? s.name : s.name_kz)}</div>
+        <div class="meta"><span>${esc(T(s.required ? 'meta_subject_req' : 'meta_subject_prof'))}</span><span>${esc(T('meta_tasks', { n: s.tasks }))}</span><span>${esc(T('meta_threshold', { n: s.threshold }))}</span><span>${esc(T('meta_sections', { n: s.section_count }))}</span><span>${esc(T('meta_topics_only', { n: s.topic_count }))}</span><span>${esc(T('meta_questions', { n: s.question_count }))}</span></div>
+        ${progressBar(pr.pct, T('subject_progress', { done: pr.done, total: pr.total }))}
+        <button class="btn btn-primary" ${s.question_count ? '' : 'disabled'} data-test-subject="${esc(slug)}">${esc(T('btn_subject_test'))}</button>
       </div>
-      <p class="mini-label">ИСТОЧНИКИ И УЧЕБНИКИ ПО ПРЕДМЕТУ</p>
+      <p class="mini-label">${esc(T('label_sources'))}</p>
       <div class="source-row">${(s.source_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`).join('')}</div>
-      <p class="mini-label">РАЗДЕЛЫ И ТЕМЫ ПО СПЕЦИФИКАЦИИ НЦТ 2026 · МАТЕРИАЛ К КАЖДОЙ ТЕМЕ</p>
+      ${isKz() ? `<p class="spec-note">${esc(T('spec_note'))}</p>` : ''}
+      <p class="mini-label">${esc(T('label_sections'))}</p>
       ${sectionsHtml}
-      ${related.length ? `<p class="mini-label">ВХОДИТ В СВЯЗКИ НЦТ</p><div class="pair-grid">${related.map(pairCard).join('')}</div>` : ''}
+      ${related.length ? `<p class="mini-label">${esc(T('label_related'))}</p><div class="pair-grid">${related.map(pairCard).join('')}</div>` : ''}
     </div>
   </section>`;
 }
@@ -291,17 +314,18 @@ function renderSubject(slug, query) {
 function renderTest() {
   if (!state.active) {
     state.scope = { type: 'all' };
-    state.list = shuffle(QUESTIONS).slice(0, MAX_Q);
+    const { list, fallback } = questionPool({ type: 'all' });
+    state.list = list; state.langFallback = fallback;
     state.active = true;
   }
   if (state.list.length === 0) {
     $('app').innerHTML = `<section class="section"><div class="container">
-      <a class="back" href="#pairs-list">← К плану обучения</a>
+      <a class="back" href="#pairs-list">${esc(T('back_plan'))}</a>
       <div class="quiz-box">
-        <p class="eyebrow">ТЕСТ · ${esc(scopeName(state.scope))}</p>
-        <h2 style="font-size:26px;line-height:1.3">По этому блоку пока нет вопросов в банке</h2>
-        <p class="hero-lead" style="margin-top:14px">Темы и программа предмета доступны полностью по спецификации НЦТ 2026. Тесты работают по предметам и связкам с подключённым банком вопросов.</p>
-        <div class="hero-actions"><a class="btn btn-primary" href="#pairs-list">Выбрать связку</a><button class="btn" data-test-all>Тест по всему банку</button></div>
+        <p class="eyebrow">${esc(T('quiz_eyebrow', { scope: scopeName(state.scope) }))}</p>
+        <h2 style="font-size:26px;line-height:1.3">${esc(T('empty_head'))}</h2>
+        <p class="hero-lead" style="margin-top:14px">${esc(T('empty_desc'))}</p>
+        <div class="hero-actions"><a class="btn btn-primary" href="#pairs-list">${esc(T('btn_choose_pair'))}</a><button class="btn" data-test-all>${esc(T('btn_all_test'))}</button></div>
       </div>
     </div></section>`;
     return;
@@ -316,13 +340,13 @@ function renderTest() {
     save();
     const wrong = state.list.map((q, i) => ({ q, ok: state.answers[i] })).filter(x => !x.ok);
     $('app').innerHTML = `<section class="section"><div class="container">
-      <a class="back" href="#pairs-list">← К плану обучения</a>
+      <a class="back" href="#pairs-list">${esc(T('back_plan'))}</a>
       <div class="quiz-box">
-        <p class="eyebrow">РЕЗУЛЬТАТ · ${esc(scopeName(state.scope))}</p>
+        <p class="eyebrow">${esc(T('result_eyebrow', { scope: scopeName(state.scope) }))}</p>
         <div class="result-value">${pct}%</div>
-        <p class="hero-lead" style="margin-top:0">Верно ${correct} из ${total}. ${pct >= 80 ? 'Отличная работа — так держать.' : 'Ошибки — это карта твоих следующих шагов.'}</p>
-        <div class="hero-actions"><button class="btn btn-primary" id="again">Пройти ещё раз</button><a class="btn" href="#pairs-list">К плану обучения</a></div>
-        ${wrong.length ? `<div class="result-list"><p class="mini-label" style="margin:0 0 6px">РАЗБОР ОШИБОК</p>
+        <p class="hero-lead" style="margin-top:0">${esc(T('result_text', { correct, total, note: T(pct >= 80 ? 'result_good' : 'result_try') }))}</p>
+        <div class="hero-actions"><button class="btn btn-primary" id="again">${esc(T('btn_again'))}</button><a class="btn" href="#pairs-list">${esc(T('back_plan'))}</a></div>
+        ${wrong.length ? `<div class="result-list"><p class="mini-label" style="margin:0 0 6px">${esc(T('label_mistakes'))}</p>
           ${wrong.map(w => `<div class="result-item">${esc(w.q.question)}<br><strong>${w.q.correct_answer}. ${esc(w.q.correct_option_text)}</strong></div>`).join('')}
         </div>` : ''}
       </div>
@@ -333,19 +357,20 @@ function renderTest() {
   const q = state.list[state.idx];
   const answered = state.chosen !== null;
   $('app').innerHTML = `<section class="section"><div class="container">
-    <a class="back" href="#pairs-list">← К плану обучения</a>
+    <a class="back" href="#pairs-list">${esc(T('back_plan'))}</a>
     <div class="quiz-box">
-      <div class="quiz-top"><span>${esc(scopeName(state.scope))}</span><span>ВОПРОС ${state.idx + 1} / ${state.list.length}</span></div>
+      <div class="quiz-top"><span>${esc(scopeName(state.scope))}</span><span>${esc(T('quiz_count', { idx: state.idx + 1, total: state.list.length }))}</span></div>
       <div class="quiz-line"><span style="width:${((state.idx + (answered ? 1 : 0)) / state.list.length * 100).toFixed(1)}%"></span></div>
-      <div class="quiz-tags"><span class="quiz-tag">${esc(q.subject.name || q.subject)}</span><span class="quiz-tag">${esc(q.topic.name || q.topic)}</span></div>
+      ${state.langFallback ? `<p class="quiz-lang-note">${esc(T('ru_questions_note'))}</p>` : ''}
+      <div class="quiz-tags"><span class="quiz-tag">${esc(locQSubject(q))}</span><span class="quiz-tag">${esc(locQTopic(q))}</span></div>
       <div class="quiz-question">${esc(q.question)}</div>
       <div class="quiz-options">${['A','B','C','D'].map(k => {
         let cls = 'quiz-opt';
         if (answered) { if (k === q.correct_answer) cls += ' is-correct'; else if (k === state.chosen) cls += ' is-wrong'; }
         return `<button class="${cls}" ${answered ? 'disabled' : ''} data-opt="${k}"><span class="opt-key">${k}</span><span>${esc(q.options[k])}</span></button>`;
       }).join('')}</div>
-      ${answered ? `<div class="quiz-feedback"><strong>${state.chosen === q.correct_answer ? 'Верно' : 'Неверно'}</strong> · ${q.correct_answer}. ${esc(q.correct_option_text)}</div>
-        <div class="quiz-next"><button class="btn btn-primary" id="next">${state.idx + 1 === state.list.length ? 'Результат' : 'Далее'}</button></div>` : ''}
+      ${answered ? `<div class="quiz-feedback"><strong>${esc(T(state.chosen === q.correct_answer ? 'feedback_ok' : 'feedback_no'))}</strong> · ${q.correct_answer}. ${esc(q.correct_option_text)}</div>
+        <div class="quiz-next"><button class="btn btn-primary" id="next">${esc(T(state.idx + 1 === state.list.length ? 'btn_result' : 'btn_next'))}</button></div>` : ''}
     </div>
   </div></section>`;
   if (!answered) document.querySelectorAll('[data-opt]').forEach(b => b.onclick = () => choose(b.dataset.opt));
@@ -380,6 +405,7 @@ function render() {
   else if (r.path === 'pair') renderPair(r.id);
   else if (r.path === 'subject') renderSubject(r.id, r.query);
   else if (r.path === 'test') renderTest();
+  else if (r.path.startsWith('ielts')) window.NX_IELTS.render($('app'));
   else renderHome();
 
   document.querySelectorAll('[data-material]').forEach(b => b.onclick = () => {
@@ -388,7 +414,7 @@ function render() {
     const show = panel.hasAttribute('hidden');
     panel.toggleAttribute('hidden', !show);
     b.classList.toggle('is-done', show);
-    b.textContent = show ? 'Скрыть' : 'Материал';
+    b.textContent = T(show ? 'btn_hide' : 'btn_material');
   });
   document.querySelectorAll('[data-study]').forEach(b => b.onclick = () => {
     const slug = b.dataset.subject, code = b.dataset.study;
@@ -407,9 +433,29 @@ function render() {
   document.querySelectorAll('[data-test-all]').forEach(b => b.onclick = () =>
     startTest({ type: 'all' }));
 }
+window.NX_RENDER = () => {
+  if (route().path === 'test') state.active = false;
+  render();
+};
 document.querySelector('.nav-links [data-nav="test"]').onclick = e => {
   e.preventDefault();
   startTest({ type: 'all' });
 };
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => {
+  render();
+  if (location.hash === '#pairs-list' || location.hash === '#ielts-course') {
+    const el = $(location.hash.slice(1));
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else if (location.hash === '#pairs' || location.hash === '#ielts' || !location.hash) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+});
+
+const toTop = $('toTop');
+const onScroll = () => { if (toTop) toTop.hidden = window.scrollY < 520; };
+window.addEventListener('scroll', onScroll, { passive: true });
+if (toTop) toTop.onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+
+NX.init();
 render();
+onScroll();
